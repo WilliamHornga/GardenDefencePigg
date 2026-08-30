@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Pi Camera with NippleJS Joystick</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background: #222;
+        }
+        #container {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #videoFeed {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100vw;
+            height: 100vh;
+            object-fit: cover;
+            z-index: 1;
+        }
+        #joystick-zone {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 50vw;
+            height: 100vh;
+            pointer-events: auto;
+            z-index: 2;
+        }
+        #joystick-zone > div {
+            pointer-events: auto;
+        }
+        #controls {
+            position: absolute;
+            right: 3vw;
+            bottom: 15vh;
+            z-index: 3;
+            display: flex;
+            flex-direction: column;
+            gap: 28px;
+            align-items: center;
+            width: auto;
+            background: none;
+            padding: 0;
+            box-shadow: none;
+            pointer-events: auto;
+        }
+        #fireBtn, #modeBtn {
+            width: 80px;
+            height: 80px;
+            min-width: 0;
+            min-height: 0;
+            border-radius: 50%;
+            border: 3px solid rgba(255,255,255,0.7);
+            background: transparent;
+            color: rgba(255,255,255,0.7);
+            font-size: 1.1em;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 1px 8px rgba(0,0,0,0.10);
+            cursor: pointer;
+            transition: background 0.2s, color 0.2s;
+            text-align: center;
+            padding: 0;
+            backdrop-filter: blur(2px);
+            pointer-events: auto;
+        }
+        #fireBtn.pressed, #modeBtn.pressed {
+            background: rgba(255,255,255,0.18);
+            color: #0074D9;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <img id="videoFeed" src="/video_feed">
+        <div id="joystick-zone"></div>
+        <div id="controls">
+            <button id="modeBtn">Aimbot</button>
+            <button id="fireBtn">Fire</button>
+        </div>
+    </div>
+    <!-- NippleJS from CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/nipplejs@0.9.0/dist/nipplejs.min.js"></script>
+    <script>
+        // Responsive joystick position for landscape
+        function getJoystickPosition() {
+            return { left: '10%', top: '70%' };
+        }
+        // Joystick on left half only
+        var joystick = nipplejs.create({
+            zone: document.getElementById('joystick-zone'),
+            mode: 'static',
+            position: { left: '25%', top: '70%' },
+            color: 'rgba(255,255,255,0.7)',
+            size: 100
+        });
+
+        joystick.on('move', function (evt, data) {
+            if (data && data.vector) {
+                fetch('/joystick', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        x: data.vector.x,
+                        y: data.vector.y
+                    })
+                });
+            }
+        });
+        joystick.on('end', function () {
+            fetch('/joystick', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ x: 0, y: 0 })
+            });
+        });
+
+        // Place mode/aimbot button above fire button
+        const controlsDiv = document.getElementById('controls');
+        controlsDiv.innerHTML = '';
+        const modeBtn = document.createElement('button');
+        modeBtn.id = 'modeBtn';
+        modeBtn.textContent = 'Aimbot';
+        const fireBtn = document.createElement('button');
+        fireBtn.id = 'fireBtn';
+        fireBtn.textContent = 'Fire';
+        controlsDiv.appendChild(modeBtn);
+        controlsDiv.appendChild(fireBtn);
+
+        // Mode switch logic (ensure text updates)
+        let isAutonomous = true;
+        modeBtn.addEventListener('click', function() {
+            isAutonomous = !isAutonomous;
+            fetch('/mode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ autonomous: isAutonomous })
+            });
+            modeBtn.textContent = isAutonomous ? 'Aimbot' : 'Manual';
+        });
+
+        // Fire button logic (use pointerdown/up for better multi-touch support)
+        fireBtn.addEventListener('pointerdown', function() {
+            fireBtn.classList.add('pressed');
+            fetch('/fire', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fire: true })
+            });
+        });
+        fireBtn.addEventListener('pointerup', function() {
+            fireBtn.classList.remove('pressed');
+            fetch('/fire', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ fire: false })
+            });
+        });
+        fireBtn.addEventListener('pointerleave', function() {
+            fireBtn.classList.remove('pressed');
+        });
+
+        // Mode button logic for visual feedback
+        modeBtn.addEventListener('pointerdown', function() {
+            modeBtn.classList.add('pressed');
+        });
+        modeBtn.addEventListener('pointerup', function() {
+            modeBtn.classList.remove('pressed');
+        });
+        modeBtn.addEventListener('pointerleave', function() {
+            modeBtn.classList.remove('pressed');
+        });
+    </script>
+</body>
+</html>
