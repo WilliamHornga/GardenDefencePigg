@@ -1,11 +1,9 @@
 
 import time
 import numpy as np
-from rpi_hardware_pwm import HardwarePWM
 from gpiozero import LED
 from adafruit_servokit import ServoKit
-from time import sleep
-import RPi.GPIO as GPIO
+
 
 
 
@@ -31,9 +29,21 @@ class Servos():
         print('Newangles',self.servo_bearing, self.servo_pitch)
         self.kit.servo[0].angle = self.servo_bearing
         self.kit.servo[1].angle = self.servo_pitch
+        time.sleep(0.2)  # Small delay to prevent drawing too many Amps!
 
+    def set_servo_angles(self, bearing, pitch):
+        self.servo_bearing = float(np.clip(bearing, 45, 135))
+        self.servo_pitch = float(np.clip(pitch, 45, 135))
+        print('Newangles',self.servo_bearing, self.servo_pitch)
+        self.kit.servo[0].angle = self.servo_bearing
+        self.kit.servo[1].angle = self.servo_pitch
+        time.sleep(0.05)  # Small delay to prevent drawing too many Amps!
 
+        
+    def current_angles(self):
+        return self.servo_bearing, self.servo_pitch
 
+        
 
 class Laser():
     def __init__(self):

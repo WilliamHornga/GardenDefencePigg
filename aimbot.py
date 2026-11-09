@@ -1,25 +1,29 @@
 import numpy as np
 import time
 import cv2
+from ultralytics import YOLO
 from filterpy.kalman import KalmanFilter
 from scipy.optimize import linear_sum_assignment
+from predict import predict_single_image
 
 
 
 class Aimbot():
     def __init__(self):
         self.targets = []
+        self.model_weights = "detect/Turret_AI/run_1-5/weights/best.pt"
 
         self.active_tracks = []
         self.next_track_id = 0
 
         self.NN = False
+        self.latestdetectiontime = time.perf_counter()
         self.latestdetection = [{'x':[0],
                                 'y':[0],
-                                'time':False}]
+                                'time':time.time()}]
         self.oldaim = {'yaw':0,
                        'pitch':0}
-        self.model = None
+        
         self.activedetection = False
         self.latestframe = None
         self.oldframe = None
@@ -38,15 +42,11 @@ class Aimbot():
         
     
     def start(self):
-        # 1. Load the network
-        net = cv2.dnn.readNetFromDarknet("yolov4-tiny.cfg", "yolov4-tiny.weights")
-
-        # 2. Configure the model wrapper
-        self.model = cv2.dnn_DetectionModel(net)
-        self.model.setInputParams(scale=1/255.0, size=(416, 416), swapRB=True)
+        self.model = YOLO(str(self.model_weights))
 
 
     def sleepmode(self):
+        '''This function is called when the aimbot is in sleep mode. It will check if there is any motion in the frame. If there is no motion, it will stay in sleep mode. If there is motion, it will exit sleep mode.'''
         # Method should subtract old frame from new to detect changes
         if self.oldframe is None or self.latestframe is None:
             return False
@@ -82,26 +82,19 @@ class Aimbot():
         print('motion', motion)
         return motion
         
-
+    '''
     def object_detection(self):
-        detections = self.object_detection_model()
+        detections = self.model(self.latestframe['frame'], conf=0.1, verbose=False)
  
-        # Changed: removed call to the old add_detections()/self.targets system.
-        # Detections are now converted into [pan, tilt] pairs and fed into the
-        # Kalman-filter-based tracker (update_tracker) instead.
+
         global_detections = [[d['x'], d['y']] for d in detections]
         confirmed_tracks = self.update_tracker(global_detections)
         return confirmed_tracks
-
+    '''
 
     def object_detection_model(self):
         # Takes frame and sends x,y coordinates
-
-        print('detection_test')
-        print("frame.shape, dtype:", self.latestframe['frame'].shape, self.latestframe['frame'].dtype)
-
-
-
+        
         # ensure 3 channels
         if self.latestframe['frame'].ndim == 2:
             frame = cv2.cvtColor(self.latestframe['frame'], cv2.COLOR_GRAY2BGR)
@@ -110,74 +103,91 @@ class Aimbot():
                 frame = cv2.cvtColor(self.latestframe['frame'], cv2.COLOR_BGRA2BGR)
             except Exception:
                 frame = frame[:, :, :3]  # drop alpha as fallback
+        else:
+            frame = self.latestframe['frame']
 
 
-        time_latestdetection = time.time()
-        class_ids, scores, boxes = self.model.detect(frame, confThreshold=0.01, nmsThreshold=0.4)
+        self.latestdetectiontime = time.perf_counter()
+        t = time.time()
 
-        print(f"Found {len(class_ids)} objects!")
+        detections = self.model(frame, conf=0.4, verbose=False)
 
-        # Loop through the results
-        for (class_id, score, box) in zip(class_ids, scores, boxes):
-            x, y, w, h = box
-            
-            # Calculate center for your pan/tilt servos
-            x_center = x + (w / 2)
-            y_center = y + (h / 2)
-            
-            print(f"Class: {class_id}, Confidence: {score:.2f}, Center: ({x_center}, {y_center})")
-            # Example YOLO output (mocked for testing)
-            # Each detection is a dict with x, y coordinates and a class label
+        if len(detections[0].boxes) == 0:
+            print("No detections found.")
+            return []
+        else:
+            return detections
 
-            detections.append({'x': x_center, 'y': y_center, 'class': class_id, 'confidence': score, 'time':time_latestdetection})
-            
+        
+    def angle_to_pixel(self, delta_bearing, delta_pitch):
+        # Converts angle relative center to pixel coordinates on the frame
+        # Calculate the pixel coordinates based on the camera's FOV and frame size
+        pixel_x = int((delta_bearing + (self.cameraFOV['horizontal'] / 2)) * (self.frame_size['width'] / self.cameraFOV['horizontal']))
+        pixel_y = int((delta_pitch + (self.cameraFOV['vertical'] / 2)) * (self.frame_size['height'] / self.cameraFOV['vertical'])) 
 
-        detections = self.global_angle(detections)
+        return pixel_x, pixel_y
 
+    def pixel_to_angle(self, pixel_x, pixel_y):
+        # Converts pixel coordinates on the frame to angle relative center
+        delta_bearing = (pixel_x / self.frame_size['width'] - 0.5) * self.cameraFOV['horizontal']
+        delta_pitch = (pixel_y / self.frame_size['height'] - 0.5) * self.cameraFOV['vertical']
 
-        return detections
+        horiz_offset = pixel_x - (self.frame_size['width'] / 2)
+        vert_offset = pixel_y - (self.frame_size['height'] / 2)
 
+        delta_bearing = np.degrees(np.arctan2(2 * horiz_offset * np.tan(np.radians(self.cameraFOV['horizontal'] / 2)),self.frame_size['width']))
 
-    def global_angle(self, detections):
+        delta_pitch = np.degrees(np.arctan2(2 * vert_offset * np.tan(np.radians(self.cameraFOV['vertical'] / 2)), self.frame_size['height']))
+
+        return delta_bearing, delta_pitch
+
+    def global_angle(self, detections, servo_bearing=None, servo_pitch=None):
         # Calculates the platform relative angle to the target
-        if detections:
-            # Fixed: np.arctan2 requires two arguments (y, x), only one was passed before.
-            # Fixed: cameraFOV values are in degrees, but np.tan expects radians -> added np.radians().
-            # These are geometric assumptions based on your original formula's intent
-            # (angle offset from pixel offset via focal-plane trig) - please double check
-            # against your camera's actual FOV model before relying on this for aiming.
+
+
+        global_detections = []
+        if detections:#[0].boxes:
             for detection in detections:
-                horiz_offset = detection['x'] - (self.frame_size['width'] / 2)
-                vert_offset = detection['y'] - (self.frame_size['height'] / 2)
+                x, y, w, h = detection.boxes.xywh.tolist()[0]  # Assuming one detection for simplicity
+                each_global_detection = {}
+                horiz_offset = x - (self.frame_size['width'] / 2)
+                vert_offset = y - (self.frame_size['height'] / 2)
  
-                detection['x'] = self.servoangles['bearing'] + np.degrees(
+                each_global_detection["x"]= servo_bearing + np.degrees(
                     np.arctan2(2 * horiz_offset * np.tan(np.radians(self.cameraFOV['horizontal'] / 2)),
                                self.frame_size['width'])
                 )
-                detection['y'] = self.servoangles['pitch'] + np.degrees(
+                each_global_detection["y"] = servo_pitch + np.degrees(
                     np.arctan2(2 * vert_offset * np.tan(np.radians(self.cameraFOV['vertical'] / 2)),
                                self.frame_size['height'])
                 )
- 
+                global_detections.append(each_global_detection)
             # Fixed: detections is a list of dicts, not a dict - detections['x'] would raise TypeError.
-            print([d['x'] for d in detections])
-        return detections
+            #print([d['x'] for d in global_detections])
+        return global_detections
 
+    def select_target(self, global_detections):
+        # Selects the target with the highest confidence (or other criteria)
+        if not global_detections:
+            return None
+
+        # For now, just select the first detection as the target
+        selected_target = global_detections[0]
+        #print(f"Selected target at angles: {selected_target}")
+        return selected_target
+    
 
     def update_frame(self,frame):
+        '''Store the latest frame and keep the previous one for motion detection.'''
         self.oldframe = self.latestframe
         self.latestframe = frame
-
-    def get_servo_angles(self, bearing, pitch):
-        self.servoangles['bearing'] = bearing
-        self.servoangles['pitch'] = pitch
-
 
     def create_new_filter(self, initial_angles, dt=0.33):
         """Skapar och konfigurerar ett nytt KalmanFilter-objekt för globala vinklar."""
         # Statvektor x: [pan, tilt, pan_velocity, tilt_velocity]
         kf = KalmanFilter(dim_x=4, dim_z=2)
-        kf.x = np.array([[initial_angles[0]], [initial_angles[1]], [0.0], [0.0]])
+        print('initial angles', initial_angles)
+        kf.x = np.array([[initial_angles['x']], [initial_angles['y']], [0.0], [0.0]])
  
         # Dynamikmatris (F): vinkel = vinkel + hastighet * dt
         kf.F = np.array([[1.0, 0.0,  dt, 0.0],
@@ -320,4 +330,4 @@ if __name__ == '__main__':
     bot.activedetection = True
 
 
-    bot.update(frame)
+    bot.update_frame(frame)

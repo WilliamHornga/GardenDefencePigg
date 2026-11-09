@@ -11,30 +11,33 @@ class CameraWebFeed:
         self.joystick_data = {'x': 0,
                                 'y':0}
         self.button_states = {'fire': False, 'autonomous': True}
+        self.cond = threading.Condition()
+        self.jpeg = None
+        self.frame_id = 0
 
     def update_frame(self, frame):
-        if frame is not None:
-            with self.lock:
-                self.frame_to_send = frame
+        if frame is None:
+            return
+        ok, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        if not ok:
+            return
+        with self.cond:
+            self.jpeg = buf.tobytes()
+            self.frame_id += 1
+            self.cond.notify_all()
 
     def generate_frames(self):
+        last_id = -1
         while True:
-            with self.lock:
-                frame = self.frame_to_send
-
-            if frame is None:
-                time.sleep(0.005)
-                continue
-
-            success, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
-            if not success:
-                continue
-
+            with self.cond:
+                self.cond.wait_for(lambda: self.frame_id != last_id, timeout=2)
+                if self.frame_id == last_id:
+                    continue
+                last_id = self.frame_id
+                jpeg = self.jpeg
             yield (b'--frame\r\n'
-                   b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
-            time.sleep(0.01)
-
-
+                b'Content-Type: image/jpeg\r\n\r\n' + jpeg + b'\r\n')
+               
     def get_button_states(self):
         return self.button_states
     
@@ -85,7 +88,6 @@ class CameraWebFeed:
             return self.joystick_data 
         else:
             pass
-        
 
 
     def start_server(self, host="0.0.0.0", port=8000):
