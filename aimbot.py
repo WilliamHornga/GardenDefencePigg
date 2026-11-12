@@ -12,6 +12,7 @@ class Aimbot():
     def __init__(self):
         self.targets = []
         self.model_weights = "detect/Turret_AI/run_1-5/weights/best.pt"
+        self.model_weights = "detect/Turret_AI/run_1-5/weights/best_ncnn_model"
 
         self.active_tracks = []
         self.next_track_id = 0
@@ -42,7 +43,8 @@ class Aimbot():
         
     
     def start(self):
-        self.model = YOLO(str(self.model_weights))
+        #self.model = YOLO(str(self.model_weights))
+        self.model = self.model = YOLO(self.model_weights, task="detect")
 
 
     def sleepmode(self):

@@ -81,22 +81,27 @@ class System():
 
     def _control_loop(self):
         # Thread 1: Control loop for servos and laser
+        tstart = time.perf_counter()
 
-        loop_frequency = 25.0  # Hz
+        loop_frequency = 50.0  # Hz
         loop_interval = 1.0 / loop_frequency
-        servo_movement_speed = 50.0  # degrees per second
+        servo_movement_speed = 20.0  # degrees per second
         servo_movement_per_loop = servo_movement_speed * loop_interval  # degrees per loop iteration
-        wake_event = threading.Event()
+        #wake_event = threading.Event()
         trigger_distance_autonomous = 2 # degrees
-
+        kp = 0.5  # tune: fraction of the error to correct per loop
+        deadband = 0.5  # degrees of aim error to tolerate
+        aim_change_x = 0.0
+        aim_change_y = 0.0
 
         while self.is_running:
             t0 = time.perf_counter()
 
             joystick = self.Webfeed.get_joystick_values()
             button_states = self.Webfeed.get_button_states()
+            t1 = time.perf_counter()
 
-            with self.data_lock:
+            with self.data_lock:    
                 self.autonomous_tracking = bool(button_states['autonomous'])
                 self.laser_fire_button = bool(button_states['fire'])
                 is_auto = self.autonomous_tracking
@@ -106,30 +111,68 @@ class System():
             if np.abs(aim_error['x']) + np.abs(aim_error['y']) < trigger_distance_autonomous:
                 fire_laser = True
 
-            aim_change_x = np.clip(aim_error["x"], -servo_movement_per_loop, servo_movement_per_loop)
-            aim_change_y = np.clip(aim_error["y"], -servo_movement_per_loop, servo_movement_per_loop)
+            #aim_change_x = np.clip(aim_error["x"], -servo_movement_per_loop, servo_movement_per_loop)
+            #aim_change_y = np.clip(aim_error["y"], -servo_movement_per_loop, servo_movement_per_loop)
 
+            # Måste lista ut det med camera fördröjning på bilderna vilket kan orsaka overshooting!
+            
+            if np.abs(aim_error['x']) > deadband:
+                aim_change_x = max(-servo_movement_per_loop,
+                                    min(servo_movement_per_loop, kp * aim_error['x']))              
+            else: 
+                aim_change_x = 0.0
+
+            if np.abs(aim_error['y']) > deadband:
+                aim_change_y = max(-servo_movement_per_loop,
+                                    min(servo_movement_per_loop, kp * aim_error['y']))
+            else: 
+                aim_change_y = 0.0
+
+
+            #print('aimchange', aim_change_x, aim_change_y)
+
+            t2 = time.perf_counter()
             self.Servos.update_servos(-aim_change_x, -aim_change_y)
 
             with self.data_lock:
                 self.shared_aim_error["x"] -= aim_change_x
                 self.shared_aim_error["y"] -= aim_change_y
 
-            if is_auto:
-                print('servodelta_x', aim_change_x, 'servodelta_y', aim_change_y)
+            t3 = time.perf_counter()
 
-            else:
+            if not is_auto:
                 self._handle_manual(t0, joystick, fire_laser)
 
+            t4 = time.perf_counter()
+
+            '''
+            print('webfeed joystick', t1 - t0)
+            print('selflock clip', t2-t1)
+            print('update servos', t3-t2)
+            print('ifmanual', t4-t3)
             elapsed_time = time.perf_counter() - t0
             sleep_time = max(0, loop_interval - elapsed_time)
             print('sleeptime', sleep_time)
-            print('elapsed_time', elapsed_time)
+            print('elapsed_time_control', elapsed_time)
             time.sleep(sleep_time)
+            '''
+
+            if t4-tstart > 60.0:
+                self.is_running = False
+                plt.figure(figsize=(12, 5))
+                plt.plot(self.time_history, self.bearing_history, label='bearing delta')
+                plt.plot(self.time_history, self.pitch_history, label='pitch delta')
+                plt.xlabel('time (s)')
+                plt.ylabel('servo delta')
+                plt.legend()
+                plt.grid(True)
+                plt.savefig('servo_log.png', dpi=150)
+                plt.close()   # important on a headless Pi, frees memory
 
 
     def _vision_loop(self):
         # Thread 2: Vision processing
+        to = time.perf_counter()
 
         # Future implementation of KCF tracking between the YOLO detections to reduce CPU load
         #trackerKCF = cv2.TrackerKCF_create()
@@ -138,7 +181,7 @@ class System():
         iter_frame = 0
         yolo_interval = 5
 
-        detect_interval = 0.3 # Time between YOLO detections
+        detect_interval = 0.2 # Time between YOLO detections
         sleep_window = 2.0  # sleep mode duration
         camera_latency = 0.065
 
@@ -161,7 +204,18 @@ class System():
                 self.shared_frame = latestframe.copy()
             
             self.push_frames(latestframe)
-            time.sleep(0.2)
+            #time.sleep(0.2)
+
+            elapsed_time = time.perf_counter() - t0
+
+            print('elapsed_time_vision', elapsed_time)
+
+            sleep_time = max(0, detect_interval - elapsed_time)
+            print('sleeptime', sleep_time)
+            print('elapsed_time_control', elapsed_time)
+            time.sleep(sleep_time)
+            print('vision loop time', time.perf_counter() - t0)
+
 
             
     def _handle_autonomous(self, t0, frame, detection_interval, sleep_window):

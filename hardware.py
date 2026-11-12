@@ -26,18 +26,18 @@ class Servos():
         self.servo_pitch = float(np.clip(self.servo_pitch + deltapitch, 45, 135))
 
 
-        print('Newangles',self.servo_bearing, self.servo_pitch)
+        #print('Newangles',self.servo_bearing, self.servo_pitch)
         self.kit.servo[0].angle = self.servo_bearing
         self.kit.servo[1].angle = self.servo_pitch
-        time.sleep(0.2)  # Small delay to prevent drawing too many Amps!
+        #time.sleep(0.2)  # Small delay to prevent drawing too many Amps!
 
     def set_servo_angles(self, bearing, pitch):
         self.servo_bearing = float(np.clip(bearing, 45, 135))
         self.servo_pitch = float(np.clip(pitch, 45, 135))
-        print('Newangles',self.servo_bearing, self.servo_pitch)
+        #print('Newangles',self.servo_bearing, self.servo_pitch)
         self.kit.servo[0].angle = self.servo_bearing
         self.kit.servo[1].angle = self.servo_pitch
-        time.sleep(0.05)  # Small delay to prevent drawing too many Amps!
+        #time.sleep(0.05)  # Small delay to prevent drawing too many Amps!
 
         
     def current_angles(self):

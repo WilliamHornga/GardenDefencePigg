@@ -18,16 +18,35 @@ from webserver import CameraWebFeed
 class PiCameraStream:
     def __init__(self):
         self.picam = Picamera2()
-
+        '''
+        Test to import with lower resolution from the start
         camera_config = self.picam.create_video_configuration(
             main={"size": (640, 480), "format": "RGB888"},
-            sensor={"output_size": (3280, 2464), "bit_depth": 10},
-            controls={"FrameDurationLimits": (100000, 100000)},  # 10 fps
-            buffer_count=2,
+            sensor={"output_size": (1640, 1232), "bit_depth": 10},
+            controls={
+                "FrameDurationLimits": (33333, 33333),
+                "ExposureTime": 4000,   
+                "AnalogueGain": 8.0,
+            },
+            buffer_count=4,
             queue=False,
         )
 
+        '''
+        camera_config = self.picam.create_video_configuration(
+            main={"size": (640, 480), "format": "RGB888"},
+            sensor={"output_size": (3280, 2464), "bit_depth": 10},
+            controls={"FrameDurationLimits": (33333, 33333)},  # 10 fps
+            buffer_count=2,
+            queue=False,
+        )
+        
+
+
+
         self.picam.configure(camera_config)
+
+        print('resolution', self.picam.camera_configuration()['sensor'])
         full_res = self.picam.sensor_resolution  # Dynamically fetches (3280, 2464)
         camera_config["controls"]["ScalerCrop"] = (0, 0, full_res[0], full_res[1])
         self.picam.set_controls(camera_config["controls"])
