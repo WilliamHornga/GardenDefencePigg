@@ -40,26 +40,3 @@ The code architecture is split up in 3 threads ensuring the different tasks run 
 |                       |  |    signals            |  |    servo & laser |
 +-----------------------+  +-----------------------+  +------------------+
 ```
-
-
-'''text
-+------------------------------------------------------------------------+
-|                        SHARED THREAD-SAFE STATE                        |
-|            target_xy | lock_state | mode | latest_jpeg_frame           |
-+------------------------------------------------------------------------+
-            ^                          |                        ^
-            | writes detections        | reads desired          | reads/writes
-            | & latest frame           | servoangles & mode     | UI & frames
-            |                          v                        |
-+-----------------------+  +-----------------------+  +------------------+
-|  THREAD 1: VISION     |  |  THREAD 2: ACTUATION  |  |  MAIN / THREAD 3 |
-|  (Camera + Inference) |  |  (Deterministic Loop) |  |  (Flask Web UI)  |
-+-----------------------+  +-----------------------+  +------------------+
-| 1. Grab camera frame  |  | 1. Poll selected      |  | 1. Serve control |
-| 2. Run YOLO detector  |  |    targetat fixed rate|  |    dashboard     |
-| 3. Determine tracked  |  | 2. Map px -> angles   |  | 2. Stream MJPEG  |
-|    target             |  | 3. Update servo PWM   |  |    video feed    |
-| 4. update state       |  |    signals            |  | 3. Handle manual |
-|                       |  |                       |  |    servo & laser |
-+-----------------------+  +-----------------------+  +------------------+
-'''
