@@ -10,16 +10,16 @@ An autonomous computer-vision pan-tilt garden defence system designed to detect,
 | :--- | :--- |
 | **Compute & OS** | [Raspberry Pi 5 (8 GB), Raspberry Pi OS (64-bit)] |
 | **Vision & ML** | [Python, OpenCV, YOLOv8n / ONNX Runtime] |
-| **Actuation & Hardware** | [2-DOF Pan-Tilt Gimbal, MG996R Servos,PCA9685 PWM Motor Driver, NoIR v2 Pi Camera] |
+| **Actuation & Hardware** | [2-DOF Pan-Tilt Gimbal, MG996R Servos, PCA9685 PWM Motor Driver, NoIR v2 Pi Camera] |
 | **Control & UI** | [Flask Web Server, WebSockets / MJPEG Stream, PWM Control] |
-| **System Performance** | **[XX] FPS** inference · **[XX] ms** end-to-end latency · **[X] m** effective range |
 
 ---
 
 ## System Architecture
 
-The code architecture is split up in 3 threads ensuring the different tasks run in parallell if one stops. 
+The code architecture is split up in 3 threads ensuring the different tasks run in parallell if one stops or is delayed. 
 
+'''text
 +------------------------------------------------------------------------+
 |                        SHARED THREAD-SAFE STATE                        |
 |            target_xy | lock_state | mode | latest_jpeg_frame           |
@@ -39,3 +39,4 @@ The code architecture is split up in 3 threads ensuring the different tasks run 
 | 4. update state       |  |    signals            |  | 3. Handle manual |
 |                       |  |                       |  |    servo & laser |
 +-----------------------+  +-----------------------+  +------------------+
+'''
