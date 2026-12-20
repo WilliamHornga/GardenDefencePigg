@@ -201,15 +201,3 @@ class Target():
                 self.prednextcoordinates = {'x':None,
                                             'y':None}
 
-
-
-
-
-if __name__ == '__main__':
-    bot = Aimbot()
-    frame = cv2.imread('testimage.jpg')
-    print('run')
-    bot.activedetection = True
-
-
-    bot.update_frame(frame)

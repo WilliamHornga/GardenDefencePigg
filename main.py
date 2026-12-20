@@ -271,7 +271,6 @@ class System():
         # Manual control
         time.sleep(0.05)
         dt = float(time.perf_counter() - t0)
-        #print('dt', dt)
         dpitch = joystick['y']*self.controlspeed*dt
         dbearing = -joystick['x']*self.controlspeed*dt
         self.Servos.update_servos(dbearing, dpitch)
@@ -289,6 +288,5 @@ class System():
 
 
 if __name__ == "__main__":
-    
     thesystem = System(PiCameraStream, CameraWebFeed, Servos, Laser, Aimbot)
     thesystem.start()
