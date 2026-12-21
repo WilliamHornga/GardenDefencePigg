@@ -2,7 +2,7 @@
 
 An autonomous computer-vision pan-tilt garden defence system designed to detect, track, and deter deer in real time without manual intervention. Built on a Raspberry Pi 5 running real-time object detection, closed-loop servo control, and a local web interface for live telemetry and manual override.
 
-**Full Demo Link:** **Lägg till Youtubelänken här sen**
+**Full Demo Link:** [![Watch the project demo](https://youtube.com)](https://youtu.be/Mu97ZzZ584U)
 
 ## Key Specifications & Stack
 
